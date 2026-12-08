@@ -115,15 +115,15 @@ BackgroundFit fitFromKey(const char *k)
 
 void settingsDefaults(obs_data_t *d)
 {
-	obs_data_set_default_string(d, keys::Preset, "webcam");
-	obs_data_set_default_string(d, keys::Mode, "transparent");
+	obs_data_set_default_string(d, keys::Preset, "gtx1650_dof");
+	obs_data_set_default_string(d, keys::Mode, "blur");
 	obs_data_set_default_int(d, keys::Color, 0xFF00FF00);
 	obs_data_set_default_double(d, keys::ColorOpacity, 1.0);
 	obs_data_set_default_string(d, keys::ImagePath, "");
 	obs_data_set_default_string(d, keys::VideoPath, "");
 	obs_data_set_default_string(d, keys::SourceName, "");
 	obs_data_set_default_string(d, keys::Fit, "cover");
-	obs_data_set_default_double(d, keys::BlurAmount, 0.5);
+	obs_data_set_default_double(d, keys::BlurAmount, 0.55);
 	obs_data_set_default_int(d, keys::BlurQuality, 1);
 	obs_data_set_default_double(d, keys::DimBrightness, 0.35);
 	obs_data_set_default_double(d, keys::DimOpacity, 1.0);
@@ -133,18 +133,18 @@ void settingsDefaults(obs_data_t *d)
 	obs_data_set_default_int(d, keys::CpuThreads, 0);
 	obs_data_set_default_int(d, keys::GpuIndex, -1);
 	obs_data_set_default_int(d, keys::ManualTier, -1);
-	obs_data_set_default_int(d, keys::MaxAiFps, 0);
-	obs_data_set_default_double(d, keys::Separation, 0.5);
-	obs_data_set_default_double(d, keys::Smoothness, 0.35);
+	obs_data_set_default_int(d, keys::MaxAiFps, 30);
+	obs_data_set_default_double(d, keys::Separation, 0.48);
+	obs_data_set_default_double(d, keys::Smoothness, 0.40);
 	obs_data_set_default_double(d, keys::Feather, 0.25);
 	obs_data_set_default_double(d, keys::Shift, 0.0);
-	obs_data_set_default_double(d, keys::Decontaminate, 0.5);
-	obs_data_set_default_double(d, keys::HaloRemoval, 0.3);
+	obs_data_set_default_double(d, keys::Decontaminate, 0.55);
+	obs_data_set_default_double(d, keys::HaloRemoval, 0.35);
 	obs_data_set_default_bool(d, keys::RemoveBlobs, true);
 	obs_data_set_default_bool(d, keys::FillHoles, true);
 	obs_data_set_default_int(d, keys::UpsampleQuality, 1);
-	obs_data_set_default_double(d, keys::Stability, 0.6);
-	obs_data_set_default_double(d, keys::MotionResponse, 0.6);
+	obs_data_set_default_double(d, keys::Stability, 0.65);
+	obs_data_set_default_double(d, keys::MotionResponse, 0.65);
 	obs_data_set_default_string(d, keys::DebugView, "none");
 	obs_data_set_default_bool(d, keys::Overlay, false);
 	obs_data_set_default_string(d, keys::ModelToManage, "rvm_mobilenetv3");

@@ -57,6 +57,53 @@ void bgraToLuma(const uint8_t *bgra, uint32_t w, uint32_t h, uint32_t stride, ui
 	}
 }
 
+void bgraToTensorAndLuma(const uint8_t *bgra, uint32_t w, uint32_t h, uint32_t stride, const PreprocessOptions &opt,
+			 float *tensorOut, uint8_t *lumaOut)
+{
+	const size_t n = size_t(w) * h;
+	float lut[3][256];
+	for (int c = 0; c < 3; ++c) {
+		float inv = opt.std[c] != 0.f ? 1.f / opt.std[c] : 1.f;
+		for (int v = 0; v < 256; ++v)
+			lut[c][v] = (float(v) / 255.f - opt.mean[c]) * inv;
+	}
+	const bool rgb = opt.order == ChannelOrder::RGB;
+	const int i0 = rgb ? 2 : 0;
+	const int i2 = rgb ? 0 : 2;
+
+	if (opt.layout == TensorLayout::NCHW) {
+		float *c0 = tensorOut, *c1 = tensorOut + n, *c2 = tensorOut + 2 * n;
+		for (uint32_t y = 0; y < h; ++y) {
+			const uint8_t *p = bgra + size_t(y) * stride;
+			const size_t base = size_t(y) * w;
+			float *r0 = c0 + base;
+			float *r1 = c1 + base;
+			float *r2 = c2 + base;
+			uint8_t *lo = lumaOut + base;
+			for (uint32_t x = 0; x < w; ++x, p += 4) {
+				const uint8_t b = p[0], g = p[1], r = p[2];
+				r0[x] = lut[0][rgb ? r : b];
+				r1[x] = lut[1][g];
+				r2[x] = lut[2][rgb ? b : r];
+				lo[x] = uint8_t((77u * r + 150u * g + 29u * b) >> 8);
+			}
+		}
+	} else {
+		for (uint32_t y = 0; y < h; ++y) {
+			const uint8_t *p = bgra + size_t(y) * stride;
+			float *o = tensorOut + size_t(y) * w * 3;
+			uint8_t *lo = lumaOut + size_t(y) * w;
+			for (uint32_t x = 0; x < w; ++x, p += 4, o += 3) {
+				const uint8_t b = p[0], g = p[1], r = p[2];
+				o[0] = lut[0][p[i0]];
+				o[1] = lut[1][g];
+				o[2] = lut[2][p[i2]];
+				lo[x] = uint8_t((77u * r + 150u * g + 29u * b) >> 8);
+			}
+		}
+	}
+}
+
 void resizeBgra(const uint8_t *src, uint32_t sw, uint32_t sh, uint32_t sstride, uint8_t *dst, uint32_t dw, uint32_t dh)
 {
 	if (dw == 0 || dh == 0 || sw == 0 || sh == 0)

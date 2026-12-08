@@ -46,6 +46,32 @@ TEST_CASE("luma conversion")
 	CHECK(l == 0);
 }
 
+TEST_CASE("bgraToTensorAndLuma matches separate tensor and luma passes")
+{
+	const uint32_t w = 16, h = 8;
+	std::vector<uint8_t> bgra(w * h * 4);
+	for (size_t i = 0; i < bgra.size(); ++i)
+		bgra[i] = uint8_t((i * 37 + 13) & 255);
+
+	for (auto layout : {TensorLayout::NCHW, TensorLayout::NHWC}) {
+		for (auto order : {ChannelOrder::RGB, ChannelOrder::BGR}) {
+			PreprocessOptions o;
+			o.layout = layout;
+			o.order = order;
+			o.mean[0] = 0.5f;
+			o.std[0] = 0.5f;
+			std::vector<float> refT(w * h * 3), fusedT(w * h * 3);
+			std::vector<uint8_t> refL(w * h), fusedL(w * h);
+			bgraToTensor(bgra.data(), w, h, w * 4, o, refT.data());
+			bgraToLuma(bgra.data(), w, h, w * 4, refL.data());
+			bgraToTensorAndLuma(bgra.data(), w, h, w * 4, o, fusedT.data(), fusedL.data());
+			for (size_t i = 0; i < refT.size(); ++i)
+				CHECK(fusedT[i] == doctest::Approx(refT[i]));
+			CHECK(fusedL == refL);
+		}
+	}
+}
+
 TEST_CASE("resizeBgra box downscale averages")
 {
 	// 2x2 -> 1x1

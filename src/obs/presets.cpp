@@ -7,6 +7,7 @@ namespace promatte {
 const std::vector<PresetInfo> &presetList()
 {
 	static const std::vector<PresetInfo> presets = {
+		{"gtx1650_dof", "Preset.Gtx1650Dof", "Preset.Gtx1650Dof.Desc"},
 		{"webcam", "Preset.Webcam", "Preset.Webcam.Desc"},
 		{"talking_head", "Preset.TalkingHead", "Preset.TalkingHead.Desc"},
 		{"gaming", "Preset.Gaming", "Preset.Gaming.Desc"},
@@ -36,6 +37,27 @@ bool applyPreset(const std::string &id, obs_data_t *d)
 		obs_data_set_bool(d, RemoveBlobs, true);
 		obs_data_set_bool(d, FillHoles, true);
 	};
+	if (id == "gtx1650_dof") {
+		// Tuned for Intel i5-9400F + NVIDIA GTX 1650 (4 GB VRAM) @ 720p/1080p 30 FPS:
+		// natural optical Depth-of-Field blur, balanced 1/4-res Dual Kawase,
+		// fast-path 5x5 JBU edges, dropout-protected temporal stability.
+		common();
+		obs_data_set_string(d, Mode, "blur");
+		obs_data_set_double(d, BlurAmount, 0.55);
+		obs_data_set_int(d, BlurQuality, 1);
+		obs_data_set_string(d, Quality, "auto");
+		obs_data_set_double(d, Separation, 0.48);
+		obs_data_set_double(d, Smoothness, 0.40);
+		obs_data_set_double(d, Feather, 0.25);
+		obs_data_set_double(d, Shift, 0.0);
+		obs_data_set_double(d, Decontaminate, 0.55);
+		obs_data_set_double(d, HaloRemoval, 0.35);
+		obs_data_set_double(d, Stability, 0.65);
+		obs_data_set_double(d, MotionResponse, 0.65);
+		obs_data_set_int(d, UpsampleQuality, 1);
+		obs_data_set_int(d, MaxAiFps, 30);
+		return true;
+	}
 	if (id == "webcam") {
 		common();
 		obs_data_set_string(d, Quality, "auto");

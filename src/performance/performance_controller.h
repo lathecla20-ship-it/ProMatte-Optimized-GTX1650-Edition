@@ -25,6 +25,8 @@ struct PerfStats {
 	int tierIndex = 0;
 	std::string tierLabel;
 	bool degraded = false; // controller stepped down from the requested quality
+	double processVramMb = 0;
+	double processRssMb = 0;
 	std::string message;   // human readable status line
 };
 
@@ -46,6 +48,7 @@ public:
 	void recordSubmit(bool overwroteUnread);
 	void recordRender(double ms);
 	void recordQueueDepth(int depth);
+	void recordMemory(double processVramMb, double processRssMb, double gpuTotalVramMb = 0.0);
 
 	int currentTier() const;
 	// Returns true (and the new tier) at most once per change; call from the worker loop.
@@ -96,6 +99,10 @@ private:
 	bool fallbackUsed_ = false;
 	double stuckSince_ = -1;
 	double renderPressureSince_ = -1;
+	double vramPressureSince_ = -1;
+	double processVramMb_ = 0.0;
+	double processRssMb_ = 0.0;
+	double gpuTotalVramMb_ = 0.0;
 	bool upgradePending_ = false;
 	bool backendFallbackPending_ = false;
 	bool backendFallbackUsed_ = false;

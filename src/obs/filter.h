@@ -38,6 +38,8 @@ struct FilterContext {
 	uint64_t lastRenderNs = 0;
 	uint64_t lastFrameTime = 0; // obs_get_video_frame_time of the last processed frame
 	uint64_t lastOverlayNs = 0;
+	uint64_t lastMemSampleNs = 0;
+	double gpuTotalVramMb = 0.0;
 	std::atomic<bool> workerEnabled{true};
 	bool bypassLogged = false;
 	std::string resolvedModelId; // model actually configured on the worker

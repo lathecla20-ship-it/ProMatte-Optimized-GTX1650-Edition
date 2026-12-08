@@ -10,6 +10,10 @@ struct TemporalParams {
 	float motionResponse = 0.6f; // 0..1: how quickly moving regions follow the new matte
 	// Models with built-in recurrence (RVM) already stabilise; scale down our smoothing.
 	float recurrentScale = 0.5f;
+	// Guard against brief 1-5 frame detection dropouts (e.g. sudden lighting flicker):
+	// holds the last valid matte gently when foreground area collapses abruptly.
+	bool dropoutGuard = true;
+	int maxDropoutHoldFrames = 6;
 };
 
 // Motion-adaptive temporal smoothing of the matte at AI resolution.
@@ -34,6 +38,7 @@ public:
 
 	bool hasHistory() const { return hasHistory_; }
 	const std::vector<float> &motionMap() const { return motion_; }
+	int dropoutHoldCount() const { return dropoutHoldFrames_; }
 
 private:
 	void computeMotion(const uint8_t *luma, uint32_t w, uint32_t h);
@@ -45,6 +50,8 @@ private:
 	std::vector<float> tmp_;
 	uint32_t w_ = 0, h_ = 0;
 	bool hasHistory_ = false;
+	float prevCoverage_ = 0.f;
+	int dropoutHoldFrames_ = 0;
 };
 
 } // namespace promatte

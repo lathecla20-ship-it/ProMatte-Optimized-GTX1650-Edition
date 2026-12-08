@@ -19,6 +19,10 @@ void bgraToTensor(const uint8_t *bgra, uint32_t w, uint32_t h, uint32_t stride, 
 // BGRA8 -> 8-bit luma (BT.601), used for motion estimation.
 void bgraToLuma(const uint8_t *bgra, uint32_t w, uint32_t h, uint32_t stride, uint8_t *luma);
 
+// Fused single-pass BGRA8 -> float tensor + 8-bit BT.601 luma (halves memory reads).
+void bgraToTensorAndLuma(const uint8_t *bgra, uint32_t w, uint32_t h, uint32_t stride, const PreprocessOptions &opt,
+			 float *tensorOut, uint8_t *lumaOut);
+
 // Area-averaging (box) downscale for BGRA8; falls back to bilinear when upscaling.
 void resizeBgra(const uint8_t *src, uint32_t sw, uint32_t sh, uint32_t sstride, uint8_t *dst, uint32_t dw, uint32_t dh);
 

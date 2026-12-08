@@ -36,6 +36,10 @@ private:
 	std::vector<float> tmp_;
 	std::vector<int32_t> labels_;
 	std::vector<uint32_t> stack_;
+	std::vector<uint32_t> compAreas_;
+	std::vector<uint8_t> compTouchesBorder_;
+	std::vector<int8_t> compSign_;
+	std::vector<uint8_t> compFlip_;
 };
 
 } // namespace promatte

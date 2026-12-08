@@ -209,6 +209,10 @@ bool OnnxRuntimeBackend::initialize(const BackendConfig &config, const ModelDesc
 		auto &so = *sessionOptions_;
 		so.SetGraphOptimizationLevel(config.enableGraphOptimization ? ORT_ENABLE_ALL : ORT_DISABLE_ALL);
 		so.SetLogSeverityLevel(ORT_LOGGING_LEVEL_WARNING);
+		// Prevent ORT worker threads from busy-spinning between frames so OBS
+		// rendering and x264/NVENC encoding retain full CPU headroom (e.g. i5-9400F).
+		so.AddConfigEntry("session.intra_op.allow_spinning", "0");
+		so.SetInterOpNumThreads(1);
 
 		const unsigned cores = std::max(1u, sysinfo::logicalCores());
 		int threads = config.cpuThreads;

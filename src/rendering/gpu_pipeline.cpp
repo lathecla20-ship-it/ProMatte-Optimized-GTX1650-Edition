@@ -24,41 +24,42 @@ gs_effect_t *loadEffect(const std::string &dir, const char *name, std::string &e
 	return fx;
 }
 
-void setTex(gs_effect_t *fx, const char *name, gs_texture_t *tex)
+void setTexP(gs_eparam_t *p, gs_texture_t *tex)
 {
-	gs_eparam_t *p = gs_effect_get_param_by_name(fx, name);
 	if (p)
 		gs_effect_set_texture(p, tex);
 }
-void setFloat(gs_effect_t *fx, const char *name, float v)
+void setFloatP(gs_eparam_t *p, float v)
 {
-	gs_eparam_t *p = gs_effect_get_param_by_name(fx, name);
 	if (p)
 		gs_effect_set_float(p, v);
 }
-void setInt(gs_effect_t *fx, const char *name, int v)
+void setIntP(gs_eparam_t *p, int v)
 {
-	gs_eparam_t *p = gs_effect_get_param_by_name(fx, name);
 	if (p)
 		gs_effect_set_int(p, v);
 }
-void setVec2(gs_effect_t *fx, const char *name, float x, float y)
+void setVec2P(gs_eparam_t *p, float x, float y)
 {
-	gs_eparam_t *p = gs_effect_get_param_by_name(fx, name);
 	if (p) {
 		struct vec2 v;
 		vec2_set(&v, x, y);
 		gs_effect_set_vec2(p, &v);
 	}
 }
-void setVec4(gs_effect_t *fx, const char *name, const float *c)
+void setVec4P(gs_eparam_t *p, const float *c)
 {
-	gs_eparam_t *p = gs_effect_get_param_by_name(fx, name);
 	if (p) {
 		struct vec4 v;
 		vec4_set(&v, c[0], c[1], c[2], c[3]);
 		gs_effect_set_vec4(p, &v);
 	}
+}
+void setTex(gs_effect_t *fx, const char *name, gs_texture_t *tex)
+{
+	gs_eparam_t *p = gs_effect_get_param_by_name(fx, name);
+	if (p)
+		gs_effect_set_texture(p, tex);
 }
 
 void destroyRender(gs_texrender_t *&r)
@@ -87,18 +88,53 @@ bool GpuPipeline::loadEffects(const std::string &dir, std::string &error)
 		free();
 		return false;
 	}
+	// Cache all shader uniform handles once (eliminates ~40 string lookups/frame).
+	ep_.dsImage = gs_effect_get_param_by_name(downscaleFx_, "image");
+	ep_.dsOffset = gs_effect_get_param_by_name(downscaleFx_, "offset");
+
+	ep_.rfImage = gs_effect_get_param_by_name(refineFx_, "image");
+	ep_.rfMatte = gs_effect_get_param_by_name(refineFx_, "matte");
+	ep_.rfGuideLow = gs_effect_get_param_by_name(refineFx_, "guideLow");
+	ep_.rfLowSize = gs_effect_get_param_by_name(refineFx_, "lowSize");
+	ep_.rfLowTexel = gs_effect_get_param_by_name(refineFx_, "lowTexel");
+	ep_.rfRangeSigma = gs_effect_get_param_by_name(refineFx_, "rangeSigma");
+	ep_.rfTexel = gs_effect_get_param_by_name(refineFx_, "texel");
+	ep_.rfRadius = gs_effect_get_param_by_name(refineFx_, "radius");
+	ep_.rfDirection = gs_effect_get_param_by_name(refineFx_, "direction");
+
+	ep_.blImage = gs_effect_get_param_by_name(blurFx_, "image");
+	ep_.blAlphaTex = gs_effect_get_param_by_name(blurFx_, "alphaTex");
+	ep_.blTexel = gs_effect_get_param_by_name(blurFx_, "texel");
+	ep_.blOffset = gs_effect_get_param_by_name(blurFx_, "offset");
+
+	ep_.cpImage = gs_effect_get_param_by_name(compositeFx_, "image");
+	ep_.cpAlphaTex = gs_effect_get_param_by_name(compositeFx_, "alphaTex");
+	ep_.cpMatteTex = gs_effect_get_param_by_name(compositeFx_, "matteTex");
+	ep_.cpBgEstimate = gs_effect_get_param_by_name(compositeFx_, "bgEstimate");
+	ep_.cpBackground = gs_effect_get_param_by_name(compositeFx_, "background");
+	ep_.cpBgUvScale = gs_effect_get_param_by_name(compositeFx_, "bgUvScale");
+	ep_.cpBgUvOffset = gs_effect_get_param_by_name(compositeFx_, "bgUvOffset");
+	ep_.cpBgClampOutside = gs_effect_get_param_by_name(compositeFx_, "bgClampOutside");
+	ep_.cpMode = gs_effect_get_param_by_name(compositeFx_, "mode");
+	ep_.cpColor = gs_effect_get_param_by_name(compositeFx_, "color");
+	ep_.cpColorOpacity = gs_effect_get_param_by_name(compositeFx_, "colorOpacity");
+	ep_.cpDimBrightness = gs_effect_get_param_by_name(compositeFx_, "dimBrightness");
+	ep_.cpDimOpacity = gs_effect_get_param_by_name(compositeFx_, "dimOpacity");
+	ep_.cpDecontaminate = gs_effect_get_param_by_name(compositeFx_, "decontaminate");
+	ep_.cpHaloRemoval = gs_effect_get_param_by_name(compositeFx_, "haloRemoval");
+	ep_.cpHasForeground = gs_effect_get_param_by_name(compositeFx_, "hasForeground");
+	ep_.cpDebugView = gs_effect_get_param_by_name(compositeFx_, "debugView");
+
 	srcRender_ = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
 	aiRender_ = gs_texrender_create(GS_BGRA, GS_ZS_NONE);
 	mergeRender_ = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
 	alphaRender_ = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
-	featherRender_[0] = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
-	featherRender_[1] = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+	// featherRender_[0..1] and blurDown_/blurUp_ are lazily allocated on first use
+	// to minimize VRAM footprint on 4 GB GPUs (GTX 1650).
 	premulRender_ = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
 	bgEstRender_ = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
-	for (int i = 0; i < 5; ++i) {
-		blurDown_.push_back(gs_texrender_create(GS_RGBA, GS_ZS_NONE));
-		blurUp_.push_back(gs_texrender_create(GS_RGBA, GS_ZS_NONE));
-	}
+	blurDown_.assign(5, nullptr);
+	blurUp_.assign(5, nullptr);
 	return true;
 }
 
@@ -122,6 +158,7 @@ void GpuPipeline::free()
 	dropMatte();
 	lastAlpha_ = nullptr;
 	lastBgEstimate_ = nullptr;
+	ep_ = CachedParams{};
 	auto destroyFx = [](gs_effect_t *&fx) {
 		if (fx) {
 			gs_effect_destroy(fx);
@@ -226,8 +263,8 @@ void GpuPipeline::stageFrame(uint32_t aiW, uint32_t aiH)
 
 	// Downscale into the AI-resolution render target.
 	drawEffect(downscaleFx_, "Draw", src, aiRender_, aiW, aiH, [&] {
-		setVec2(downscaleFx_, "offset", (float(w_) / float(aiW)) * 0.25f / float(w_),
-			(float(h_) / float(aiH)) * 0.25f / float(h_));
+		setVec2P(ep_.dsOffset, (float(w_) / float(aiW)) * 0.25f / float(w_),
+			 (float(h_) / float(aiH)) * 0.25f / float(h_));
 	});
 	gs_texture_t *aiTex = gs_texrender_get_texture(aiRender_);
 	if (!aiTex)
@@ -298,28 +335,32 @@ gs_texture_t *GpuPipeline::refineAlpha(const RenderParams &p)
 	gs_texture_t *lowGuide = matteTex_;
 	if (guideLow) {
 		drawEffect(refineFx_, "Merge", guideLow, mergeRender_, matteW_, matteH_, [&] {
-			setTex(refineFx_, "matte", matteTex_);
-			setTex(refineFx_, "guideLow", guideLow);
+			setTexP(ep_.rfMatte, matteTex_);
+			setTexP(ep_.rfGuideLow, guideLow);
 		});
 		if (gs_texture_t *merged = gs_texrender_get_texture(mergeRender_))
 			lowGuide = merged;
 	}
 	// Joint bilateral upsampling to full resolution.
 	drawEffect(refineFx_, p.upsampleQuality > 0 ? "Upsample5" : "Upsample3", src, alphaRender_, w_, h_, [&] {
-		setTex(refineFx_, "matte", lowGuide);
-		setVec2(refineFx_, "lowSize", float(matteW_), float(matteH_));
-		setVec2(refineFx_, "lowTexel", 1.f / float(matteW_), 1.f / float(matteH_));
-		setFloat(refineFx_, "rangeSigma", p.rangeSigma);
+		setTexP(ep_.rfMatte, lowGuide);
+		setVec2P(ep_.rfLowSize, float(matteW_), float(matteH_));
+		setVec2P(ep_.rfLowTexel, 1.f / float(matteW_), 1.f / float(matteH_));
+		setFloatP(ep_.rfRangeSigma, p.rangeSigma);
 	});
 	gs_texture_t *alpha = gs_texrender_get_texture(alphaRender_);
 	if (!alpha)
 		return nullptr;
 	if (p.featherPx >= 0.5f) {
+		if (!featherRender_[0])
+			featherRender_[0] = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+		if (!featherRender_[1])
+			featherRender_[1] = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
 		auto featherParams = [&](float dx, float dy) {
 			return [this, &p, dx, dy] {
-				setVec2(refineFx_, "texel", 1.f / float(w_), 1.f / float(h_));
-				setFloat(refineFx_, "radius", p.featherPx);
-				setVec2(refineFx_, "direction", dx, dy);
+				setVec2P(ep_.rfTexel, 1.f / float(w_), 1.f / float(h_));
+				setFloatP(ep_.rfRadius, p.featherPx);
+				setVec2P(ep_.rfDirection, dx, dy);
 			};
 		};
 		drawEffect(refineFx_, "Feather", alpha, featherRender_[0], w_, h_, featherParams(1.f, 0.f));
@@ -338,13 +379,12 @@ gs_texture_t *GpuPipeline::estimateBackground(const RenderParams &p, gs_texture_
 	if (!src || !alphaTex)
 		return nullptr;
 	const bool blurMode = p.mode == BackgroundMode::Blur;
-	// Half resolution is plenty for a blurred background and keeps the cost low.
 	// A blurred background needs no detail: work at 1/2 resolution for the highest
-	// blur quality and 1/4 otherwise (4x less bandwidth on weak integrated GPUs).
+	// blur quality and 1/4 otherwise (4x less bandwidth on 4 GB GPUs like GTX 1650).
 	const uint32_t div = (blurMode && p.blurQuality >= 2) ? 2u : 4u;
 	uint32_t hw = std::max<uint32_t>(w_ / div, 8), hh = std::max<uint32_t>(h_ / div, 8);
 	drawEffect(blurFx_, "Premultiply", src, premulRender_, hw, hh,
-		   [&] { setTex(blurFx_, "alphaTex", alphaTex); });
+		   [&] { setTexP(ep_.blAlphaTex, alphaTex); });
 	gs_texture_t *cur = gs_texrender_get_texture(premulRender_);
 	if (!cur)
 		return nullptr;
@@ -356,24 +396,28 @@ gs_texture_t *GpuPipeline::estimateBackground(const RenderParams &p, gs_texture_
 	levels = std::min<int>(levels, blurMode ? (p.blurQuality == 0 ? 3 : p.blurQuality == 1 ? 4 : 5) : 3);
 	float offset = 0.6f + 2.2f * amount;
 
-	std::vector<std::pair<uint32_t, uint32_t>> sizes;
+	std::pair<uint32_t, uint32_t> sizes[5];
 	uint32_t cw = hw, ch = hh;
 	for (int i = 0; i < levels; ++i) {
+		if (!blurDown_[size_t(i)])
+			blurDown_[size_t(i)] = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
 		uint32_t nw = std::max<uint32_t>(cw / 2, 4), nh = std::max<uint32_t>(ch / 2, 4);
 		drawEffect(blurFx_, "Down", cur, blurDown_[size_t(i)], nw, nh, [&] {
-			setVec2(blurFx_, "texel", 1.f / float(cw), 1.f / float(ch));
-			setFloat(blurFx_, "offset", offset);
+			setVec2P(ep_.blTexel, 1.f / float(cw), 1.f / float(ch));
+			setFloatP(ep_.blOffset, offset);
 		});
 		cur = gs_texrender_get_texture(blurDown_[size_t(i)]);
-		sizes.emplace_back(cw, ch);
+		sizes[i] = {cw, ch};
 		cw = nw;
 		ch = nh;
 	}
 	for (int i = levels - 1; i >= 0; --i) {
-		auto [uw, uh] = sizes[size_t(i)];
+		if (!blurUp_[size_t(i)])
+			blurUp_[size_t(i)] = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+		auto [uw, uh] = sizes[i];
 		drawEffect(blurFx_, "Up", cur, blurUp_[size_t(i)], uw, uh, [&] {
-			setVec2(blurFx_, "texel", 1.f / float(cw), 1.f / float(ch));
-			setFloat(blurFx_, "offset", offset);
+			setVec2P(ep_.blTexel, 1.f / float(cw), 1.f / float(ch));
+			setFloatP(ep_.blOffset, offset);
 		});
 		cur = gs_texrender_get_texture(blurUp_[size_t(i)]);
 		cw = uw;
@@ -444,23 +488,23 @@ void GpuPipeline::render(const RenderParams &p, gs_texture_t *background, uint32
 	}
 
 	gs_effect_t *fx = compositeFx_;
-	setTex(fx, "image", src);
-	setTex(fx, "alphaTex", alpha);
-	setTex(fx, "matteTex", matteTex_);
-	setTex(fx, "bgEstimate", bgEst ? bgEst : src);
-	setTex(fx, "background", background ? background : src);
-	setVec2(fx, "bgUvScale", uvScaleX, uvScaleY);
-	setVec2(fx, "bgUvOffset", uvOffX, uvOffY);
-	setFloat(fx, "bgClampOutside", clampOutside);
-	setInt(fx, "mode", mode);
-	setVec4(fx, "color", p.color);
-	setFloat(fx, "colorOpacity", p.colorOpacity);
-	setFloat(fx, "dimBrightness", p.dimBrightness);
-	setFloat(fx, "dimOpacity", p.dimOpacity);
-	setFloat(fx, "decontaminate", bgEst || matteHasFg_ ? p.decontaminate : 0.f);
-	setFloat(fx, "haloRemoval", bgEst ? p.haloRemoval : 0.f);
-	setFloat(fx, "hasForeground", matteHasFg_ ? 1.f : 0.f);
-	setInt(fx, "debugView", int(p.debugView));
+	setTexP(ep_.cpImage, src);
+	setTexP(ep_.cpAlphaTex, alpha);
+	setTexP(ep_.cpMatteTex, matteTex_);
+	setTexP(ep_.cpBgEstimate, bgEst ? bgEst : src);
+	setTexP(ep_.cpBackground, background ? background : src);
+	setVec2P(ep_.cpBgUvScale, uvScaleX, uvScaleY);
+	setVec2P(ep_.cpBgUvOffset, uvOffX, uvOffY);
+	setFloatP(ep_.cpBgClampOutside, clampOutside);
+	setIntP(ep_.cpMode, mode);
+	setVec4P(ep_.cpColor, p.color);
+	setFloatP(ep_.cpColorOpacity, p.colorOpacity);
+	setFloatP(ep_.cpDimBrightness, p.dimBrightness);
+	setFloatP(ep_.cpDimOpacity, p.dimOpacity);
+	setFloatP(ep_.cpDecontaminate, bgEst || matteHasFg_ ? p.decontaminate : 0.f);
+	setFloatP(ep_.cpHaloRemoval, bgEst ? p.haloRemoval : 0.f);
+	setFloatP(ep_.cpHasForeground, matteHasFg_ ? 1.f : 0.f);
+	setIntP(ep_.cpDebugView, int(p.debugView));
 
 	// Draw with whatever blend state the caller set up, exactly like the stock
 	// OBS filters that produce alpha (chroma key, colour key). The caller knows

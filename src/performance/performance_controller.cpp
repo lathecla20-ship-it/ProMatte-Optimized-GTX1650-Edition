@@ -86,6 +86,7 @@ void PerformanceController::configure(QualityMode mode, int tierCount, double so
 	stuckSince_ = -1;
 	comfortableSince_ = -1;
 	renderPressureSince_ = -1;
+	vramPressureSince_ = -1;
 	renderEma_.reset();
 	configuredAt_ = Stopwatch::nowMs();
 	inferenceEma_.reset();
@@ -171,6 +172,25 @@ void PerformanceController::recordQueueDepth(int depth)
 {
 	std::lock_guard<std::mutex> lock(m_);
 	queueDepth_ = depth;
+}
+
+void PerformanceController::recordMemory(double processVramMb, double processRssMb, double gpuTotalVramMb)
+{
+	std::lock_guard<std::mutex> lock(m_);
+	processVramMb_ = processVramMb;
+	processRssMb_ = processRssMb;
+	if (gpuTotalVramMb > 0.0)
+		gpuTotalVramMb_ = gpuTotalVramMb;
+	// On 4 GB VRAM cards (e.g. GTX 1650), keep OBS process VRAM below ~50% of
+	// total dedicated VRAM so Windows WDDM never spills textures to system RAM.
+	const double vramLimit = (gpuTotalVramMb_ > 0.0 && gpuTotalVramMb_ <= 4608.0) ? (gpuTotalVramMb_ * 0.50) : 0.0;
+	if (gpu_ && vramLimit > 0.0 && processVramMb_ > vramLimit) {
+		double now = Stopwatch::nowMs();
+		if (vramPressureSince_ < 0)
+			vramPressureSince_ = now;
+	} else {
+		vramPressureSince_ = -1;
+	}
 }
 
 bool PerformanceController::pollBackendFallback()
@@ -283,6 +303,7 @@ void PerformanceController::evaluateLocked(double now)
 	// Sustained render-thread pressure (GPU inference starving the compositor)
 	// counts as being over budget even if the inference time alone looks fine.
 	const bool renderPressure = renderPressureSince_ >= 0 && now - renderPressureSince_ >= downgradeAfterMs;
+	const bool vramPressure = vramPressureSince_ >= 0 && now - vramPressureSince_ >= downgradeAfterMs;
 	// The GPU keeps starving the compositor although we are already at the
 	// cheapest tier (and there is nothing cheaper to switch to): inference has to
 	// leave this GPU. Reported once; the caller decides (CPU backend).
@@ -296,7 +317,7 @@ void PerformanceController::evaluateLocked(double now)
 		return;
 	}
 
-	if (cost > budgetMs_ * 1.15 || renderPressure) {
+	if (cost > budgetMs_ * 1.15 || renderPressure || vramPressure) {
 		underBudgetSince_ = -1;
 		// Lowest tier and still far over budget: ask for a cheaper model (once).
 		if (tier_ == 0 && !fallbackUsed_ && cost > budgetMs_ * 1.6) {
@@ -320,8 +341,12 @@ void PerformanceController::evaluateLocked(double now)
 			degraded_ = true;
 			overBudgetSince_ = -1;
 			renderPressureSince_ = -1;
+			vramPressureSince_ = -1;
 			char buf[192];
-			if (renderPressure)
+			if (vramPressure)
+				std::snprintf(buf, sizeof(buf),
+					      "VRAM limit reached (%.0f MB) - reducing AI resolution", processVramMb_);
+			else if (renderPressure)
 				std::snprintf(buf, sizeof(buf),
 					      "Performance limited - reducing AI resolution (GPU contention: %.1f ms render time)",
 					      renderEma_.value());
@@ -387,6 +412,8 @@ PerfStats PerformanceController::snapshot() const
 	s.queueDepth = queueDepth_;
 	s.tierIndex = tier_;
 	s.degraded = degraded_;
+	s.processVramMb = processVramMb_;
+	s.processRssMb = processRssMb_;
 	s.message = message_;
 	return s;
 }

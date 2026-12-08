@@ -206,6 +206,24 @@ bool onRefreshClicked(obs_properties_t *props, obs_property_t *, void *data)
 	return true;
 }
 
+bool onRestoreDefaultsClicked(obs_properties_t *props, obs_property_t *, void *data)
+{
+	auto *ctx = static_cast<FilterContext *>(data);
+	if (!ctx || !ctx->source)
+		return false;
+	obs_data_t *settings = obs_source_get_settings(ctx->source);
+	obs_data_set_string(settings, keys::Preset, "gtx1650_dof");
+	applyPreset("gtx1650_dof", settings);
+	obs_source_update(ctx->source, settings);
+	if (obs_property_t *info = obs_properties_get(props, "preset_info"))
+		obs_property_set_description(info, presetInfoText("gtx1650_dof").c_str());
+	if (obs_property_t *p = obs_properties_get(props, "status_text"))
+		obs_property_set_description(p, ctx->statusText(true).c_str());
+	onModeChanged(props, nullptr, settings);
+	obs_data_release(settings);
+	return true;
+}
+
 } // namespace
 
 obs_properties_t *buildProperties(void *data)
@@ -223,7 +241,7 @@ obs_properties_t *buildProperties(void *data)
 	// Say what the selected preset actually does. Presets tune matte quality and
 	// cost only, so this also states plainly that they never change framing.
 	{
-		std::string current = "webcam";
+		std::string current = "gtx1650_dof";
 		if (ctx) {
 			obs_data_t *settings = obs_source_get_settings(ctx->source);
 			current = obs_data_get_string(settings, keys::Preset);
@@ -231,6 +249,81 @@ obs_properties_t *buildProperties(void *data)
 		}
 		obs_properties_add_text(props, "preset_info", presetInfoText(current).c_str(), OBS_TEXT_INFO);
 	}
+
+	// --- PROMATTE PERFORMANCE OPTIMIZER ------------------------------------
+	obs_properties_t *opt = obs_properties_create();
+	obs_property_t *quality = obs_properties_add_list(opt, keys::Quality, T("Quality"), OBS_COMBO_TYPE_LIST,
+							  OBS_COMBO_FORMAT_STRING);
+	obs_property_list_add_string(quality, T("Quality.Auto"), "auto");
+	obs_property_list_add_string(quality, T("Quality.Performance"), "performance");
+	obs_property_list_add_string(quality, T("Quality.Balanced"), "balanced");
+	obs_property_list_add_string(quality, T("Quality.Quality"), "quality");
+	obs_property_list_add_string(quality, T("Quality.Ultra"), "ultra");
+	obs_property_set_modified_callback(quality, onAnyTuningChanged);
+
+	obs_property_t *model = obs_properties_add_list(opt, keys::Model, T("Model"), OBS_COMBO_TYPE_LIST,
+							OBS_COMBO_FORMAT_STRING);
+	obs_property_list_add_string(model, T("Model.Auto"), "auto");
+	for (const auto &m : mm.list()) {
+		std::string label = m.desc.displayName;
+		if (!m.installed)
+			label += std::string(" ") + T("Model.NotInstalled");
+		size_t idx = obs_property_list_add_string(model, label.c_str(), m.desc.id.c_str());
+		if (!m.installed)
+			obs_property_list_item_disable(model, idx, true);
+	}
+
+	obs_property_t *backend = obs_properties_add_list(opt, keys::Backend, T("Backend"), OBS_COMBO_TYPE_LIST,
+							  OBS_COMBO_FORMAT_STRING);
+	obs_property_list_add_string(backend, T("Backend.Auto"), "auto");
+	for (const auto &b : enumerateBackends()) {
+		std::string label = b.name;
+		if (b.kind == BackendKind::DirectML)
+			label = "DirectML (GPU)";
+		else if (b.kind == BackendKind::CUDA)
+			label = "CUDA (NVIDIA)";
+		else if (b.kind == BackendKind::TensorRT)
+			label = "TensorRT (NVIDIA)";
+		else if (b.kind == BackendKind::CoreML)
+			label = "CoreML (Apple)";
+		else if (b.kind == BackendKind::OpenVINO)
+			label = "OpenVINO (Intel)";
+		else if (b.kind == BackendKind::CPU)
+			label = "CPU";
+		if (!b.deviceName.empty() && b.available)
+			label += " - " + b.deviceName;
+		if (!b.available)
+			label += std::string(" ") + T("Backend.Unavailable");
+		size_t idx = obs_property_list_add_string(backend, label.c_str(), backendKindName(b.kind));
+		if (!b.available)
+			obs_property_list_item_disable(backend, idx, true);
+	}
+
+	obs_property_t *resTier = obs_properties_add_list(opt, keys::ManualTier, T("Optimizer.ResolutionTier"),
+							  OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
+	obs_property_list_add_int(resTier, T("Optimizer.ResolutionTier.Auto"), -1);
+	obs_property_list_add_int(resTier, T("Optimizer.ResolutionTier.Perf"), 0);
+	obs_property_list_add_int(resTier, T("Optimizer.ResolutionTier.Bal"), 1);
+	obs_property_list_add_int(resTier, T("Optimizer.ResolutionTier.Qual"), 2);
+	obs_property_list_add_int(resTier, T("Optimizer.ResolutionTier.Ultra"), 3);
+
+	obs_property_t *aiFps = obs_properties_add_list(opt, keys::MaxAiFps, T("Optimizer.AiFps"),
+							OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
+	obs_property_list_add_int(aiFps, T("Optimizer.AiFps.Auto"), 0);
+	obs_property_list_add_int(aiFps, T("Optimizer.AiFps.30"), 30);
+	obs_property_list_add_int(aiFps, T("Optimizer.AiFps.24"), 24);
+	obs_property_list_add_int(aiFps, T("Optimizer.AiFps.20"), 20);
+	obs_property_list_add_int(aiFps, T("Optimizer.AiFps.15"), 15);
+
+	obs_property_t *status = obs_properties_add_text(opt, "status_text", ctx ? ctx->statusText(true).c_str() : "",
+							 OBS_TEXT_INFO);
+	obs_property_text_set_info_type(status, ctx && ctx->worker && ctx->worker->status().state == WorkerState::Error
+							? OBS_TEXT_INFO_ERROR
+							: OBS_TEXT_INFO_NORMAL);
+	obs_properties_add_button2(opt, "status_refresh", T("StatusRefresh"), onRefreshClicked, ctx);
+	obs_properties_add_button2(opt, "opt_restore_defaults", T("Optimizer.RestoreDefaults"),
+				   onRestoreDefaultsClicked, ctx);
+	obs_properties_add_group(props, "group_optimizer", T("Group.Optimizer"), OBS_GROUP_NORMAL, opt);
 
 	// --- Background --------------------------------------------------------
 	obs_properties_t *bg = obs_properties_create();
@@ -267,54 +360,6 @@ obs_properties_t *buildProperties(void *data)
 	obs_properties_add_float_slider(bg, keys::DimOpacity, T("DimOpacity"), 0.0, 1.0, 0.01);
 	obs_properties_add_group(props, "group_background", T("Group.Background"), OBS_GROUP_NORMAL, bg);
 
-	// --- Quality -----------------------------------------------------------
-	obs_properties_t *q = obs_properties_create();
-	obs_property_t *quality = obs_properties_add_list(q, keys::Quality, T("Quality"), OBS_COMBO_TYPE_LIST,
-							  OBS_COMBO_FORMAT_STRING);
-	obs_property_list_add_string(quality, T("Quality.Auto"), "auto");
-	obs_property_list_add_string(quality, T("Quality.Performance"), "performance");
-	obs_property_list_add_string(quality, T("Quality.Balanced"), "balanced");
-	obs_property_list_add_string(quality, T("Quality.Quality"), "quality");
-	obs_property_list_add_string(quality, T("Quality.Ultra"), "ultra");
-	obs_property_set_modified_callback(quality, onAnyTuningChanged);
-	obs_property_t *model = obs_properties_add_list(q, keys::Model, T("Model"), OBS_COMBO_TYPE_LIST,
-							OBS_COMBO_FORMAT_STRING);
-	obs_property_list_add_string(model, T("Model.Auto"), "auto");
-	for (const auto &m : mm.list()) {
-		std::string label = m.desc.displayName;
-		if (!m.installed)
-			label += std::string(" ") + T("Model.NotInstalled");
-		size_t idx = obs_property_list_add_string(model, label.c_str(), m.desc.id.c_str());
-		if (!m.installed)
-			obs_property_list_item_disable(model, idx, true);
-	}
-	obs_property_t *backend = obs_properties_add_list(q, keys::Backend, T("Backend"), OBS_COMBO_TYPE_LIST,
-							  OBS_COMBO_FORMAT_STRING);
-	obs_property_list_add_string(backend, T("Backend.Auto"), "auto");
-	for (const auto &b : enumerateBackends()) {
-		std::string label = b.name;
-		if (b.kind == BackendKind::DirectML)
-			label = "DirectML (GPU)";
-		else if (b.kind == BackendKind::CUDA)
-			label = "CUDA (NVIDIA)";
-		else if (b.kind == BackendKind::TensorRT)
-			label = "TensorRT (NVIDIA)";
-		else if (b.kind == BackendKind::CoreML)
-			label = "CoreML (Apple)";
-		else if (b.kind == BackendKind::OpenVINO)
-			label = "OpenVINO (Intel)";
-		else if (b.kind == BackendKind::CPU)
-			label = "CPU";
-		if (!b.deviceName.empty() && b.available)
-			label += " - " + b.deviceName;
-		if (!b.available)
-			label += std::string(" ") + T("Backend.Unavailable");
-		size_t idx = obs_property_list_add_string(backend, label.c_str(), backendKindName(b.kind));
-		if (!b.available)
-			obs_property_list_item_disable(backend, idx, true);
-	}
-	obs_properties_add_group(props, "group_quality", T("Group.Quality"), OBS_GROUP_NORMAL, q);
-
 	// --- Edge --------------------------------------------------------------
 	obs_properties_t *e = obs_properties_create();
 	auto slider = [&](obs_properties_t *g, const char *key, const char *label, double lo, double hi) {
@@ -341,16 +386,6 @@ obs_properties_t *buildProperties(void *data)
 	slider(t, keys::Stability, "Stability", 0.0, 1.0);
 	slider(t, keys::MotionResponse, "MotionResponse", 0.0, 1.0);
 	obs_properties_add_group(props, "group_temporal", T("Group.Temporal"), OBS_GROUP_NORMAL, t);
-
-	// --- Status ------------------------------------------------------------
-	obs_properties_t *st = obs_properties_create();
-	obs_property_t *status = obs_properties_add_text(st, "status_text", ctx ? ctx->statusText(true).c_str() : "",
-							 OBS_TEXT_INFO);
-	obs_property_text_set_info_type(status, ctx && ctx->worker && ctx->worker->status().state == WorkerState::Error
-							? OBS_TEXT_INFO_ERROR
-							: OBS_TEXT_INFO_NORMAL);
-	obs_properties_add_button2(st, "status_refresh", T("StatusRefresh"), onRefreshClicked, ctx);
-	obs_properties_add_group(props, "group_status", T("Group.Status"), OBS_GROUP_NORMAL, st);
 
 	// --- Model manager -------------------------------------------------------
 	obs_properties_t *m = obs_properties_create();
@@ -397,8 +432,6 @@ obs_properties_t *buildProperties(void *data)
 			      double(g.dedicatedVideoMemory) / (1024.0 * 1024.0));
 		obs_property_list_add_int(gpuList, label, g.adapterIndex);
 	}
-	obs_properties_add_int(a, keys::ManualTier, T("ManualTier"), -1, 8, 1);
-	obs_properties_add_int(a, keys::MaxAiFps, T("MaxAiFps"), 0, 120, 1);
 	obs_properties_add_group(props, "group_advanced", T("Group.Advanced"), OBS_GROUP_NORMAL, a);
 
 	obs_properties_add_text(props, "privacy_note", T("Privacy"), OBS_TEXT_INFO);

@@ -1,0 +1,111 @@
+name: Windows x64 Release (GTX 1650 Edition)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  models:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: models/converted
+          key: models-gtx1650-${{ hashFiles('tools/models/convert_models.py', 'tools/models/fix_mediapipe_ops.py', 'tools/models/fix_pphumanseg.py') }}
+      - name: Convert bundled models
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          python -m pip install -r tools/models/requirements.txt
+          python -m unittest discover -s tools/models -p 'test_*.py'
+          python tools/models/convert_models.py
+          python tools/models/fix_pphumanseg.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundled-models
+          path: models/converted
+
+  windows-x64:
+    needs: models
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: obs30-32
+            obs_version: "31.1.1"
+            obs_deps: "2025-07-11"
+          - abi: obs33
+            obs_version: "33.0.1"
+            obs_deps: "2026-08-26"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundled-models
+          path: models/converted
+      - name: Prepare OBS SDK, ONNX Runtime (DirectML), and DirectML
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File tools/setup-deps.ps1 `
+            -ObsVersion "${{ matrix.obs_version }}" `
+            -ObsDepsVersion "${{ matrix.obs_deps }}" `
+            -Generator "Visual Studio 17 2022"
+      - name: Configure and Build Release x64
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+            -DPROMATTE_ENABLE_DIRECTML=ON `
+            -DPROMATTE_BUILD_BENCHMARK=OFF
+          cmake --build build --config Release --parallel
+      - name: Run Windows x64 Unit Tests
+        shell: pwsh
+        run: |
+          $env:PATH = "$PWD\.deps\onnxruntime\runtimes\win-x64\native;$PWD\.deps\directml\bin\x64-win;$PWD\.deps\obs-sdk\bin\64bit;$env:PATH"
+          .\build\bin\Release\promatte-unit-tests.exe
+      - name: Verify DLL and Stage Artifact
+        shell: pwsh
+        run: |
+          $stage = "release\${{ matrix.abi }}"
+          New-Item -ItemType Directory -Force -Path "$stage\bin\64bit", "$stage\data" | Out-Null
+          Copy-Item "build\stage\obs-plugins\64bit\*" "$stage\bin\64bit\" -Recurse -Force
+          Copy-Item "build\stage\data\obs-plugins\promatte\*" "$stage\data\" -Recurse -Force
+          Get-FileHash "$stage\bin\64bit\promatte.dll" -Algorithm SHA256 | Format-List
+          Get-ChildItem "$stage\bin\64bit"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: promatte-gtx1650-${{ matrix.abi }}-win64
+          path: release/${{ matrix.abi }}
+
+  package:
+    needs: windows-x64
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: promatte-gtx1650-obs30-32-win64
+          path: pkg/obs30-32
+      - uses: actions/download-artifact@v4
+        with:
+          name: promatte-gtx1650-obs33-win64
+          path: pkg/obs33
+      - name: Assemble unified Windows x64 package
+        run: |
+          cp installer/Install-ProMatte-GTX1650.ps1 pkg/
+          cp installer/Restore-ProMatte-Backup.ps1 pkg/
+          cp LICENSE THIRD_PARTY_LICENSES.md pkg/
+          (cd pkg && sha256sum obs30-32/bin/64bit/promatte.dll obs33/bin/64bit/promatte.dll > SHA256SUMS.txt)
+          (cd pkg && zip -r ../ProMatte-Optimized-GTX1650-Edition-win64.zip .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProMatte-Optimized-GTX1650-Edition-win64
+          path: ProMatte-Optimized-GTX1650-Edition-win64.zip

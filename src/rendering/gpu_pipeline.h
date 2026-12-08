@@ -91,6 +91,22 @@ private:
 	gs_effect_t *blurFx_ = nullptr;
 	gs_effect_t *compositeFx_ = nullptr;
 
+	// Cached uniform parameter handles (avoids ~40 string lookups per frame).
+	struct CachedParams {
+		gs_eparam_t *dsImage = nullptr, *dsOffset = nullptr;
+		gs_eparam_t *rfImage = nullptr, *rfMatte = nullptr, *rfGuideLow = nullptr;
+		gs_eparam_t *rfLowSize = nullptr, *rfLowTexel = nullptr, *rfRangeSigma = nullptr;
+		gs_eparam_t *rfTexel = nullptr, *rfRadius = nullptr, *rfDirection = nullptr;
+		gs_eparam_t *blImage = nullptr, *blAlphaTex = nullptr, *blTexel = nullptr, *blOffset = nullptr;
+		gs_eparam_t *cpImage = nullptr, *cpAlphaTex = nullptr, *cpMatteTex = nullptr;
+		gs_eparam_t *cpBgEstimate = nullptr, *cpBackground = nullptr;
+		gs_eparam_t *cpBgUvScale = nullptr, *cpBgUvOffset = nullptr, *cpBgClampOutside = nullptr;
+		gs_eparam_t *cpMode = nullptr, *cpColor = nullptr, *cpColorOpacity = nullptr;
+		gs_eparam_t *cpDimBrightness = nullptr, *cpDimOpacity = nullptr;
+		gs_eparam_t *cpDecontaminate = nullptr, *cpHaloRemoval = nullptr;
+		gs_eparam_t *cpHasForeground = nullptr, *cpDebugView = nullptr;
+	} ep_;
+
 	gs_texrender_t *srcRender_ = nullptr;
 	gs_texrender_t *aiRender_ = nullptr;
 	gs_texrender_t *mergeRender_ = nullptr;   // AI-res: rgb = colour, a = matte

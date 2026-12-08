@@ -133,3 +133,27 @@ TEST_CASE("mode switch applies pending tier")
 	CHECK(t == 0);
 	CHECK_FALSE(pc.pollTierChange(t));
 }
+
+TEST_CASE("4 GB GPU VRAM pressure steps down tier gracefully")
+{
+	PerformanceController pc;
+	pc.warmupMs = 0;
+	pc.downgradeAfterMs = 20;
+	pc.configure(QualityMode::Auto, 4, 30.0, true);
+	pc.forceTier(2);
+	int t = -1;
+	pc.pollTierChange(t);
+
+	// Simulate GTX 1650 (4096 MB) with OBS process exceeding 50% VRAM (2400 MB)
+	// even while inference time itself is fast.
+	pc.recordMemory(2400.0, 512.0, 4096.0);
+	t = -1;
+	for (int i = 0; i < 40 && !pc.pollTierChange(t); ++i) {
+		pc.recordInference(10.0, 0.5, 0.5, 11.0);
+		std::this_thread::sleep_for(std::chrono::milliseconds(3));
+	}
+	CHECK(t == 1);
+	auto s = pc.snapshot();
+	CHECK(s.degraded);
+	CHECK(s.processVramMb == doctest::Approx(2400.0));
+}

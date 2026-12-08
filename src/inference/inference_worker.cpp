@@ -585,9 +585,8 @@ void InferenceWorker::processOne(FrameBuffer &frame)
 	po.order = m.channelOrder;
 	std::copy_n(m.mean, 3, po.mean);
 	std::copy_n(m.std, 3, po.std);
-	bgraToTensor(pixels, w, h, stride, po, tensor_.data());
 	luma_.resize(n);
-	bgraToLuma(pixels, w, h, stride, luma_.data());
+	bgraToTensorAndLuma(pixels, w, h, stride, po, tensor_.data(), luma_.data());
 	const double preMs = sw.elapsedMs();
 
 	// Inference

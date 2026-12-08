@@ -93,3 +93,32 @@ TEST_CASE("disabled stabiliser passes input through")
 	ts.process(b.data(), l.data(), 4, 4, 33.3, false);
 	CHECK(b[5] == doctest::Approx(0.9f));
 }
+
+TEST_CASE("dropout guard holds valid silhouette on brief 1-frame detection collapse")
+{
+	const uint32_t w = 16, h = 16;
+	const size_t n = size_t(w) * h;
+	TemporalStabilizer ts;
+	TemporalParams p;
+	p.stability = 0.65f;
+	p.motionResponse = 0.65f;
+	p.dropoutGuard = true;
+	p.maxDropoutHoldFrames = 3;
+	ts.setParams(p);
+
+	std::vector<uint8_t> luma(n, 120);
+	std::vector<float> valid(n, 0.8f);
+	ts.process(valid.data(), luma.data(), w, h, 33.3, false);
+
+	// Sudden single-frame glitch: model outputs an empty mask.
+	std::vector<float> glitch(n, 0.0f);
+	ts.process(glitch.data(), luma.data(), w, h, 33.3, false);
+	CHECK(ts.dropoutHoldCount() == 1);
+	CHECK(glitch[n / 2] > 0.7f); // held gently instead of flashing to 0
+
+	// Recovery on next frame resets dropout counter.
+	std::vector<float> recovered(n, 0.8f);
+	ts.process(recovered.data(), luma.data(), w, h, 33.3, false);
+	CHECK(ts.dropoutHoldCount() == 0);
+	CHECK(recovered[n / 2] > 0.75f);
+}

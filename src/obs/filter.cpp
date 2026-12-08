@@ -94,12 +94,19 @@ std::string FilterContext::statusText(bool multiline) const
 	case WorkerState::Running:
 		break;
 	}
-	std::snprintf(buf, sizeof(buf), "Backend: %s (%s)%sModel: %s%sAI: %ux%u (%s)%s", st.backend.name.c_str(),
-		      st.backend.deviceName.c_str(), nl, st.modelName.c_str(), nl, st.aiWidth, st.aiHeight,
-		      st.tierLabel.c_str(), nl);
+	QualityMode activeMode = worker->performance().mode();
+	double vramMb = ps.processVramMb > 0.0 ? ps.processVramMb
+					       : double(sysinfo::processVideoMemoryBytes()) / (1024.0 * 1024.0);
+	double rssMb = ps.processRssMb > 0.0 ? ps.processRssMb
+					     : double(sysinfo::processWorkingSetBytes()) / (1024.0 * 1024.0);
+	std::snprintf(buf, sizeof(buf), "Profile: %s%sBackend: %s (%s)%sModel: %s%sAI Resolution: %ux%u (%s)%s",
+		      qualityModeName(activeMode), nl, st.backend.name.c_str(), st.backend.deviceName.c_str(), nl,
+		      st.modelName.c_str(), nl, st.aiWidth, st.aiHeight, st.tierLabel.c_str(), nl);
 	out += buf;
-	std::snprintf(buf, sizeof(buf), "AI processing: %.0f FPS, inference %.1f ms (total %.1f ms)%sRender: %.2f ms%sDropped: %.1f%% (%llu of %llu)",
-		      ps.aiFps, ps.inferenceMs, ps.totalMs, nl, ps.renderMs, nl, ps.dropRatio * 100.0,
+	std::snprintf(buf, sizeof(buf),
+		      "Camera: %.1f FPS  |  AI: %.1f FPS  |  Inference: %.1f ms (total %.1f ms)%sRender: %.2f ms  |  Memory: %.0f MB VRAM / %.0f MB RAM%sDropped: %.1f%% (%llu of %llu)",
+		      ps.submitFps > 0.5 ? ps.submitFps : lastFps, ps.aiFps, ps.inferenceMs, ps.totalMs, nl,
+		      ps.renderMs, vramMb, rssMb, nl, ps.dropRatio * 100.0,
 		      static_cast<unsigned long long>(ps.framesDropped),
 		      static_cast<unsigned long long>(ps.framesSubmitted));
 	out += buf;
@@ -211,6 +218,14 @@ void *filterCreate(obs_data_t *data, obs_source_t *source)
 	if (const char *adapter = gs_get_device_name())
 		ctx->renderAdapterName = adapter;
 	obs_leave_graphics();
+	for (const auto &g : sysinfo::enumerateGpus()) {
+		if (!g.isSoftware && (!ctx->renderAdapterName.empty() && g.name.find(ctx->renderAdapterName) != std::string::npos ||
+				      ctx->gpuTotalVramMb == 0.0)) {
+			ctx->gpuTotalVramMb = double(g.dedicatedVideoMemory) / (1024.0 * 1024.0);
+			if (!ctx->renderAdapterName.empty() && g.name.find(ctx->renderAdapterName) != std::string::npos)
+				break;
+		}
+	}
 	if (!ctx->gpuReady) {
 		ctx->gpuError = err.empty() ? "effects directory missing" : err;
 		PM_LOG_ERROR("GPU pipeline unavailable: %s", ctx->gpuError.c_str());
@@ -235,7 +250,8 @@ void *filterCreate(obs_data_t *data, obs_source_t *source)
 	ctx->lastFps = sourceFps();
 	ctx->configureWorker();
 	ctx->background.update(ctx->settings, source);
-	PM_LOG_INFO("ProMatte filter created on '%s'", obs_source_get_name(source));
+	PM_LOG_INFO("ProMatte filter created on '%s' (GPU VRAM: %.0f MB)", obs_source_get_name(source),
+		    ctx->gpuTotalVramMb);
 	return ctx;
 }
 
@@ -300,6 +316,13 @@ void filterTick(void *data, float seconds)
 		ctx->workerEnabled = rendering;
 		ctx->worker->setEnabled(rendering);
 		PM_LOG_DEBUG("filter %s -> worker %s", rendering ? "rendering" : "idle", rendering ? "enabled" : "paused");
+	}
+	// Lightweight 1 Hz memory/VRAM telemetry for 4 GB GPU adaptive protection.
+	if (ctx->worker && rendering && (now - ctx->lastMemSampleNs) >= 1000000000ULL) {
+		ctx->lastMemSampleNs = now;
+		const double vramMb = double(sysinfo::processVideoMemoryBytes()) / (1024.0 * 1024.0);
+		const double rssMb = double(sysinfo::processWorkingSetBytes()) / (1024.0 * 1024.0);
+		ctx->worker->performance().recordMemory(vramMb, rssMb, ctx->gpuTotalVramMb);
 	}
 }
 
