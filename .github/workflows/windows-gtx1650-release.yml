@@ -63,9 +63,12 @@ jobs:
         shell: pwsh
         run: |
           cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_PREFIX_PATH="$PWD\.deps\obs-deps" `
             -DPROMATTE_ENABLE_DIRECTML=ON `
             -DPROMATTE_BUILD_BENCHMARK=OFF
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run Windows x64 Unit Tests
         shell: pwsh
         run: |
